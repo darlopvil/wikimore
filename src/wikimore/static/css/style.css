@@ -227,6 +227,29 @@ h1 {
     text-align: center;
 }
 
+/* ISBN search box at the top of Special:BookSources (built in app.py) */
+.wm-booksources {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5em;
+    max-width: 40em;
+    margin: 1em 0;
+    padding: 0.75em 1em;
+    border: 1px solid #a2a9b1;
+    background-color: #f8f9fa;
+}
+
+.wm-booksources input {
+    flex: 1;
+    min-width: 12em;
+    padding: 5px;
+}
+
+.wm-booksources button {
+    padding: 5px 1em;
+}
+
 /* Category box at the end of the article, laid out like MediaWiki's:
    "Categories: A | B | C" inside a light frame */
 #wm-categories {

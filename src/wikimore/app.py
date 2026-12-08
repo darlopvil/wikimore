@@ -1333,6 +1333,78 @@ def fold_wiktionary_quotations(soup: BeautifulSoup) -> None:
         details.append(quotations.extract())
 
 
+ISBN_STRIP_PATTERN = re.compile(r"[^0-9X]")
+
+
+@cache.memoize(timeout=86400)  # 1 day: these names hardly ever change
+def fetch_book_sources_names(base_url):
+    """Fetches what Special:BookSources is called on a wiki and the page it shows.
+
+    The namespace and the page have local names (Especial:FuentesDeLibros on
+    es.wiki) besides the canonical ones, and the page MediaWiki fills in with
+    the ISBN is named by the "booksources" message in the project namespace
+    (Wikipedia:Book sources on en.wiki).
+    """
+    url = (
+        f"{base_url}/w/api.php?action=query&format=json&meta=siteinfo|allmessages"
+        f"&siprop=namespaces|namespacealiases|specialpagealiases&ammessages=booksources"
+    )
+    with urlopen_with_retry(url, max_retries=3, timeout=30) as response:
+        query = json.loads(response.read().decode())["query"]
+
+    namespaces = query["namespaces"]
+    special_names = {namespaces["-1"]["*"], namespaces["-1"].get("canonical", "Special")}
+    special_names.update(
+        alias["*"] for alias in query.get("namespacealiases", []) if alias["id"] == -1
+    )
+
+    page_names = ["BookSources"]
+    for alias in query.get("specialpagealiases", []):
+        if alias["realname"] == "BookSources":
+            page_names = alias["aliases"]
+
+    message = query["allmessages"][0].get("*") or "Book sources"
+
+    return {
+        "special": sorted(name.replace("_", " ").lower() for name in special_names),
+        "pages": sorted(name.replace(" ", "_").lower() for name in page_names),
+        "project_page": f"{namespaces['4']['*']}:{message}",
+    }
+
+
+def match_book_sources(base_url, title):
+    """Recognises Special:BookSources[/ISBN] under any of its names on the wiki.
+
+    Returns (project page, ISBN as typed) or None.
+    """
+    namespace, _, rest = title.partition(":")
+    page, _, isbn = rest.partition("/")
+
+    try:
+        names = fetch_book_sources_names(base_url)
+    except (urllib.error.URLError, OSError, ValueError, KeyError) as e:
+        logger.warning(f"Could not fetch the Special:BookSources names from {base_url}: {e}")
+        return None
+
+    if namespace.replace("_", " ").strip().lower() not in names["special"]:
+        return None
+    if page.replace(" ", "_").strip().lower() not in names["pages"]:
+        return None
+
+    return names["project_page"], (isbn or request.args.get("isbn", "")).strip()
+
+
+def book_sources_form(action, isbn):
+    """The ISBN search box MediaWiki puts at the top of Special:BookSources."""
+    return (
+        f'<form class="wm-booksources" method="get" action="{escape(action)}">'
+        f'<label for="wm-isbn">ISBN:</label>'
+        f'<input type="text" id="wm-isbn" name="isbn" value="{escape(isbn)}">'
+        f'<button type="submit">Search</button>'
+        f"</form>"
+    )
+
+
 @app.route("/<project>/<lang>/wiki/<path:title>")
 def wiki_article(
     project: str, lang: str, title: str
@@ -1366,6 +1438,45 @@ def wiki_article(
             ),
             404,
         )
+
+    # Special:BookSources, where every ISBN links, is not an article but a
+    # special page, and the REST API only serves articles (it 404'd). MediaWiki
+    # builds it from the project's "Book sources" page, replacing each
+    # MAGICNUMBER with the ISBN, so do the same. Only titles that could be it
+    # (a namespace plus /ISBN, the ?isbn= of the search box, or the bare
+    # canonical name) cost a lookup
+    book_sources_isbn = None
+    book_sources_header = ""
+    display_title = None
+    if ":" in title and (
+        "/" in title
+        or "isbn" in request.args
+        or title.split(":", 1)[1].lower() == "booksources"
+    ):
+        book_sources = match_book_sources(base_url, title)
+        if book_sources:
+            project_page, typed_isbn = book_sources
+            book_sources_isbn = ISBN_STRIP_PATTERN.sub("", typed_isbn.upper())
+            book_sources_header = book_sources_form(
+                url_for(
+                    "wiki_article",
+                    project=project,
+                    lang=lang,
+                    title=title.split("/", 1)[0],
+                ),
+                typed_isbn,
+            )
+            display_title = project_page.split(":", 1)[1]
+            # Without an ISBN Wikipedia shows only the search box
+            if not book_sources_isbn:
+                return render_template(
+                    "article.html",
+                    title=display_title,
+                    content=book_sources_header,
+                    lang=lang,
+                    project=project,
+                )
+            title = project_page
 
     # Get article info using cached function.
     # File:/Image: pages (especially those hosted on Wikimedia Commons) often
@@ -1472,6 +1583,16 @@ def wiki_article(
                 f"rendering the article without it."
             )
 
+    # The other languages' book sources pages need the ISBN too
+    if book_sources_isbn:
+        for link in interwiki:
+            link["url"] = url_for(
+                "wiki_article",
+                project=project,
+                lang=link["lang"],
+                title=f"Special:BookSources/{book_sources_isbn}",
+            )
+
     interwiki = langsort(interwiki)
 
     # Fetch article content using cached function
@@ -1486,6 +1607,8 @@ def wiki_article(
             article_html = fetch_file_page_fallback(base_url, title)
         else:
             article_html = fetch_article_content(base_url, title, variant)
+            if book_sources_isbn:
+                article_html = article_html.replace("MAGICNUMBER", book_sources_isbn)
     except urllib.error.HTTPError as e:
         if e.code == 404:
             return (
@@ -1679,7 +1802,7 @@ def wiki_article(
         rtl = True
         body["dir"] = "rtl"
 
-    processed_html = str(body)
+    processed_html = book_sources_header + str(body)
 
     # Get license information for the article
     license = fetch_license_info(base_url, title)
@@ -1687,7 +1810,7 @@ def wiki_article(
     # Render the article
     return render_template(
         "article.html",
-        title=title.replace("_", " "),
+        title=(display_title or title).replace("_", " "),
         content=processed_html,
         lang=lang,
         project=project,
