@@ -26,6 +26,7 @@ This is a fork of [Wikimore by the Private.coffee Team](https://git.private.coff
 - **Wiktionary.** Quotations are folded under each sense, as on Wiktionary itself, using a native `<details>` element instead of its JavaScript gadget. Hidden maintenance categories are left out, and the visible ones are listed in page order inside a proper box.
 - **Incoming links.** Links in the `/<domain>/<path>` form used by redirect extensions such as LibRedirect now work for mobile domains (`es.m.wikipedia.org`) and keep their query string, and `index.php?title=` URLs open the article instead of the home page.
 - **ISBN links.** Every ISBN links to `Special:BookSources`, a special page that the REST API does not serve, so they all ended in "Article not found". It is now built the way MediaWiki builds it: the project's own *Book sources* page with the ISBN filled in, under any of the page's local names (`Especial:FuentesDeLibros` on the Spanish Wikipedia), plus an ISBN search box that works without JavaScript.
+- **Startup, languages and logs.** If Wikimedia can't be reached when the app starts, the reduced fallback project list is retried every five minutes instead of being kept until a restart. `WIKIMORE_LANGSORT` was silently ignored and now works. Language links whose code differs from the wiki's subdomain (Norwegian `nb`, on `no.wikipedia.org`) are no longer dropped from the language menu. INFO logs, which never reached the output, now show up, and every log line carries a timestamp and level.
 - Assorted rendering fixes: block quotations, hatnotes, the `Article/Artículo principal` boxes, empty template output, and location-map labels in dark mode.
 
 ## Features
@@ -76,7 +77,8 @@ All configuration is done through environment variables.
 | `WIKIMORE_DEBUG` | `0` | Flask debug mode |
 | `WIKIMORE_INSTANCE_HOSTNAME` | *(unset)* | Sent in the User-Agent to Wikimedia. Set it. |
 | `WIKIMORE_ADMIN_EMAIL` | *(unset)* | Contact address in the User-Agent. Set it. |
-| `WIKIMORE_LANGSORT` | *(unset)* | Comma-separated language codes to list first, e.g. `es,en,de` |
+| `WIKIMORE_LANGSORT` | *(unset)* | Comma-separated language codes to list first, e.g. `es,en,de`. The first one is also the default in the search form. `auto` sorts by active Wikipedia users (queried at startup). |
+| `WIKIMORE_NO_LANGSORT` | `0` | `1` keeps the languages in Wikimedia's own order |
 | `WIKIMORE_CACHE_TYPE` | `SimpleCache` | `RedisCache` to use Redis |
 | `WIKIMORE_REDIS_URL` | *(unset)* | e.g. `redis://redis:6379/0` |
 | `WIKIMORE_CACHE_TIMEOUT` | `3600` | Cache lifetime in seconds |
