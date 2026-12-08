@@ -191,7 +191,10 @@ def create_app():
     # TODO: Make this a little more configurable
     app = Flask(__name__)
     app.static_folder = pathlib.Path(__file__).parent / "static"
-    app.logger.removeHandler(app.logger.handlers[0])
+    # No removeHandler here: app.logger is the same "wikimore.app" logger set
+    # up above, and Flask adds no default handler to a logger that already has
+    # one, so handlers[0] was ours. Removing it left only WARNING and above,
+    # printed unformatted by Python's last-resort handler
     cache.init_app(app)
     return app
 
