@@ -285,12 +285,13 @@ def get_wikimedia_projects_safe():
     """Fetch Wikimedia projects with a fallback for rate limiting.
 
     If the API request fails (429, IP block, network outage, etc.), returns a
-    minimal set of common projects so the server can still start. The full list
-    is refreshed as soon as the API becomes accessible again (the cache only
-    stores successful results).
+    minimal set of common projects so the server can still start, and says so
+    in the third value: refresh_fallback_projects() keeps retrying until the
+    full list arrives (the cache only stores successful results).
     """
     try:
-        return get_wikimedia_projects()
+        projects, languages = get_wikimedia_projects()
+        return projects, languages, False
     except (urllib.error.URLError, json.JSONDecodeError, KeyError) as e:
         logger.warning(
             f"Could not fetch Wikimedia projects from the API ({e}). "
@@ -319,10 +320,10 @@ def get_wikimedia_projects_safe():
             "ar": {"name": "Arabic", "projects": {"wiki": "https://ar.wikipedia.org"}},
             "special": {"name": "Special", "projects": {"commons": "https://commons.wikimedia.org"}},
         }
-        return projects, languages
+        return projects, languages, True
 
 
-app.wikimedia_projects, app.languages = get_wikimedia_projects_safe()
+app.wikimedia_projects, app.languages, app.projects_fallback = get_wikimedia_projects_safe()
 app.licenses = {}
 
 logger.debug(
@@ -413,14 +414,47 @@ def langsort(input: list[dict], key: str = "lang") -> list[dict]:
 
 logger.debug("Initialized language sort order")
 
-app_languages = [
-    {"lang": lang, "name": data["name"]} for lang, data in app.languages.items()
-]
-app_languages = langsort(app_languages)
 
-app.languages = {
-    lang: app.languages[lang] for lang in [lang["lang"] for lang in app_languages]
-}
+def sort_languages(languages: dict) -> dict:
+    """Orders the languages dictionary by langsort()."""
+    order = langsort([{"lang": lang} for lang in languages])
+    return {item["lang"]: languages[item["lang"]] for item in order}
+
+
+app.languages = sort_languages(app.languages)
+
+# How often to retry the full project list while running on the fallback one
+PROJECTS_RETRY_SECONDS = 300
+app.projects_retry_at = time.monotonic() + PROJECTS_RETRY_SECONDS
+
+
+@app.before_request
+def refresh_fallback_projects() -> None:
+    """Retries the full Wikimedia project list while on the fallback one.
+
+    The list is loaded once at startup. If Wikimedia didn't answer then (the
+    network not up yet after a reboot, a rate limit), the instance kept the
+    reduced list (no Wikiversity, few languages, "Project does not exist")
+    until it was restarted.
+    """
+    if not app.projects_fallback or time.monotonic() < app.projects_retry_at:
+        return
+
+    # Set first, so concurrent requests don't all retry at once
+    app.projects_retry_at = time.monotonic() + PROJECTS_RETRY_SECONDS
+
+    projects, languages, fallback = get_wikimedia_projects_safe()
+    if fallback:
+        return
+
+    app.wikimedia_projects = projects
+    app.languages = sort_languages(languages)
+    app.projects_fallback = False
+    # A warning, like the fallback one, so both show up in the logs
+    logger.warning(
+        f"Loaded the full Wikimedia project list: {len(projects)} projects "
+        f"and {len(languages)} languages"
+    )
 
 
 def render_template(*args, **kwargs) -> Text:
