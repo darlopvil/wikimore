@@ -953,7 +953,7 @@ def fetch_article_info(base_url, title):
     """Fetches article metadata from the Wikimedia API with caching."""
     logger.debug(f"Fetching article info for {title} from {base_url}")
 
-    article_info_url = f"{base_url}/w/api.php?action=query&format=json&titles={escape(quote(title.replace(' ', '_')), True)}&prop=info|pageprops|categoryinfo|langlinks|categories&lllimit=500&cllimit=500&clshow=!hidden"
+    article_info_url = f"{base_url}/w/api.php?action=query&format=json&titles={escape(quote(title.replace(' ', '_')), True)}&prop=info|pageprops|categoryinfo|langlinks|categories&lllimit=500&llprop=url&cllimit=500&clshow=!hidden"
 
     with urlopen_with_retry(article_info_url, max_retries=3) as response:
         logger.debug(f"Tried to fetch info for {title} from {article_info_url}")
@@ -1546,10 +1546,22 @@ def wiki_article(
 
             logger.debug(f"Original Interwiki links for {title}: {langlinks}")
 
+            # langlinks name each wiki by its language code (nb, lzh...), which
+            # doesn't always match its subdomain (no., zh-classical.), and our
+            # languages come keyed by subdomain from the sitematrix. The link's
+            # URL (llprop=url) says which wiki it really is
+            wiki_languages = {
+                data["projects"][project]: code
+                for code, data in app.languages.items()
+                if project in data["projects"]
+            }
+
             # Get interwiki links and translate them to internal links where possible
             for link in langlinks:
                 try:
-                    interwiki_lang = link["lang"]
+                    target_wiki = urlparse(link.get("url", "")).netloc
+                    interwiki_lang = wiki_languages.get(f"https://{target_wiki}", link["lang"])
+                    link["lang"] = interwiki_lang
                     interwiki_title = link["*"]
 
                     logger.debug(
