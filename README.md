@@ -25,6 +25,7 @@ This is a fork of [Wikimore by the Private.coffee Team](https://git.private.coff
 - **Template layouts.** Wikipedia ships the layout of many templates as TemplateStyles, `<style>` blocks inside the article itself, which Wikimore strips along with every other stylesheet (they can pull images straight from Wikimedia). The most common ones are reproduced in the fork's own CSS: navboxes, horizontal and plain lists, multiple-image collages and company infoboxes.
 - **Wiktionary.** Quotations are folded under each sense, as on Wiktionary itself, using a native `<details>` element instead of its JavaScript gadget. Hidden maintenance categories are left out, and the visible ones are listed in page order inside a proper box.
 - **Incoming links.** Links in the `/<domain>/<path>` form used by redirect extensions such as LibRedirect now work for mobile domains (`es.m.wikipedia.org`) and keep their query string, and `index.php?title=` URLs open the article instead of the home page.
+- **ISBN links.** Every ISBN links to `Special:BookSources`, a special page that the REST API does not serve, so they all ended in "Article not found". It is now built the way MediaWiki builds it: the project's own *Book sources* page with the ISBN filled in, under any of the page's local names (`Especial:FuentesDeLibros` on the Spanish Wikipedia), plus an ISBN search box that works without JavaScript.
 - Assorted rendering fixes: block quotations, hatnotes, the `Article/Artículo principal` boxes, empty template output, and location-map labels in dark mode.
 
 ## Features
