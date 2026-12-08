@@ -354,15 +354,16 @@ def get_active_users() -> Dict[str, int]:
     return sorted(active_users.items(), key=lambda x: x[1], reverse=True)
 
 
-if os.environ.get("WIKIMORE_NO_LANGSORT", os.environ.get("NO_LANGSORT", False)):
+# The parentheses around the walrus matter: without them, langsort_env got
+# the result of the == "auto" comparison (False), and a custom list was ignored
+if env_flag("WIKIMORE_NO_LANGSORT", "NO_LANGSORT"):
     LANGSORT = []
 elif (
     langsort_env := os.environ.get("WIKIMORE_LANGSORT", os.environ.get("LANGSORT"))
-    == "auto"
-):
+) == "auto":
     LANGSORT = [lang for lang, _ in get_active_users()[:50]]
 elif langsort_env:
-    LANGSORT = langsort_env.split(",")
+    LANGSORT = [lang.strip() for lang in langsort_env.split(",") if lang.strip()]
 else:
     # Opinionated sorting of languages
     LANGSORT = [
@@ -457,6 +458,14 @@ def refresh_fallback_projects() -> None:
     )
 
 
+def default_language() -> str:
+    """The first language in LANGSORT that the instance knows, or English."""
+    for lang in LANGSORT:
+        if lang in app.languages:
+            return lang
+    return "en"
+
+
 def render_template(*args, **kwargs) -> Text:
     """A wrapper around Flask's `render_template` that adds the `languages` and `wikimedia_projects` context variables.
 
@@ -467,7 +476,9 @@ def render_template(*args, **kwargs) -> Text:
     Returns:
         Text: The rendered template.
     """
-    kwargs.setdefault("lang", "en")
+    # Pages that don't say their language (error pages, mostly) preselect
+    # this one in the search form
+    kwargs.setdefault("lang", default_language())
     kwargs.setdefault("project", "wiki")
 
     return flask_render_template(
