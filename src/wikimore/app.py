@@ -736,6 +736,8 @@ def search() -> Union[Text, Response]:
 
 
 MOBILE_DOMAIN_PATTERN = re.compile(r"^([a-z0-9-]+)\.m\.")
+# Wikis that live on www. have nothing in front of the mobile "m."
+WWW_DOMAIN_PATTERN = re.compile(r"^(?:m\.)?(wikidata|mediawiki)\.org$")
 
 
 @app.route("/<domain>/<path:url>")
@@ -755,6 +757,7 @@ def inbound_redirect(domain: str, url: str) -> Union[Text, Response, Tuple[Text,
     # same wiki as their desktop counterpart. LibRedirect and links shared
     # from phones send them here as they are.
     domain = MOBILE_DOMAIN_PATTERN.sub(r"\1.", domain.lower())
+    domain = WWW_DOMAIN_PATTERN.sub(r"www.\1.org", domain)
 
     # Keep the query string (?title=..., ?oldid=...), or index.php links
     # lose the page they point to
@@ -801,6 +804,115 @@ def fetch_article_content(base_url, title, variant=None):
     except urllib.error.HTTPError as e:
         # Re-raise the error to be handled by the calling function
         raise
+
+
+# Wikidata's items, properties and lexemes: structured data, not wikitext
+WIKIBASE_ENTITY_PATTERN = re.compile(r"^(?:Q|Property:P|Lexeme:L)\d+$", re.IGNORECASE)
+
+# Wikidata's data is public domain, unlike the text of its other pages
+WIKIDATA_LICENSE = {
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "title": "Creative Commons CC0 License",
+}
+
+
+@cache.memoize(timeout=3600)  # 1 hour
+def fetch_wikibase_entity(base_url, title, lang):
+    """Fetches a Wikidata entity rendered in the given language, with caching.
+
+    The REST API has these pages too, but only in English. action=parse takes
+    the language, and also returns the entity's label, which isn't part of
+    the page's HTML.
+
+    Returns:
+        Tuple[str, str]: The page's HTML and its title, as HTML too.
+    """
+    query = urlencode(
+        {
+            "action": "parse",
+            "page": title,
+            "prop": "text|displaytitle",
+            "uselang": lang,
+            "redirects": 1,  # merged items
+            "format": "json",
+            "formatversion": 2,
+        }
+    )
+    url = f"{base_url}/w/api.php?{query}"
+
+    with urlopen_with_retry(url, max_retries=3, timeout=30) as response:
+        data = json.loads(response.read().decode())
+
+    # This API reports its errors with a 200
+    if "error" in data:
+        code = 404 if data["error"].get("code") == "missingtitle" else 502
+        raise urllib.error.HTTPError(url, code, data["error"].get("info", ""), None, None)
+
+    return data["parse"]["text"], data["parse"].get("displaytitle", "")
+
+
+def wikibase_entity_title(displaytitle: str, title: str) -> str:
+    """Turns an entity's displaytitle into plain text: "Label (Q42)"."""
+    soup = BeautifulSoup(displaytitle, "html.parser")
+    # The name of the language the label is in, when it's not the one we want
+    for indicator in soup.find_all(class_="wb-language-fallback-indicator"):
+        indicator.decompose()
+    return " ".join(soup.get_text(" ").split()) or title
+
+
+def clean_wikibase_entity(soup: BeautifulSoup) -> None:
+    """Makes a Wikidata entity page readable without Wikidata's JavaScript.
+
+    The API returns the page before Wikidata's last step: with the edit
+    buttons, and with internal markers where the table of languages goes.
+    Its scripts then fold the references; that is done with <details> here.
+
+    Args:
+        soup (BeautifulSoup): The parsed page, modified in place.
+    """
+    for element in soup.find_all("wb:sectionedit") + soup.find_all(
+        class_=[
+            "wikibase-toolbar-container",
+            "wikibase-entitytermsview-entitytermsforlanguagelistview",
+            "wikibase-pageImage",
+        ]
+    ):
+        # Some are nested inside another one that is already gone
+        if not element.decomposed:
+            element.decompose()
+
+    for container in soup.find_all(class_="wikibase-statementview-references-container"):
+        heading = container.find(class_="wikibase-statementview-references-heading")
+        if heading is None or not container.find(class_="wikibase-referenceview"):
+            container.decompose()
+            continue
+        heading.name = "summary"
+        container.name = "details"
+
+    # Links to each wiki: the whole group folds, open by default
+    for group in soup.find_all(class_="wikibase-sitelinkgroupview"):
+        heading = group.find(class_="wb-sitelinks-heading")
+        if heading is None or not group.find(class_="wikibase-sitelinkview"):
+            group.decompose()
+            continue
+        group["class"] = ["wikibase-sitelinkgroupview"]
+        group.name = "details"
+        group["open"] = ""
+        summary = soup.new_tag("summary")
+        summary.append(heading.extract())
+        group.find(class_="wikibase-sitelinkgroupview-heading-section").decompose()
+        group.insert(0, summary)
+
+    # Maps open Wikidata's own viewer, which is JavaScript
+    for map_link in soup.find_all("a", class_="mw-kartographer-map"):
+        latitude, longitude = map_link.get("data-lat"), map_link.get("data-lon")
+        if latitude and longitude:
+            map_link["href"] = (
+                f"https://www.openstreetmap.org/?mlat={latitude}&mlon={longitude}"
+                f"#map=13/{latitude}/{longitude}"
+            )
+            map_link["target"] = "_blank"
+            map_link["rel"] = "noopener noreferrer"
 
 
 @cache.memoize(timeout=3600)  # 1 hour
@@ -1536,8 +1648,10 @@ def wiki_article(
     badges = []
     categories = []
     is_file_page = title.startswith(FILE_NAMESPACE_PREFIXES)
+    # Wikidata entities have none of that metadata
+    is_entity = project == "wikidata" and bool(WIKIBASE_ENTITY_PATTERN.match(title))
 
-    if not is_file_page:
+    if not is_file_page and not is_entity:
         try:
             article_info = fetch_article_info(base_url, title)
             page = article_info["query"]["pages"].popitem()[1]
@@ -1665,6 +1779,13 @@ def wiki_article(
         # which is exactly what the user wants to see.)
         if is_file_page:
             article_html = fetch_file_page_fallback(base_url, title)
+        elif is_entity:
+            # Wikidata is a single wiki for all languages, so the one in the
+            # URL (always "en") says nothing: use the instance's default
+            article_html, entity_title = fetch_wikibase_entity(
+                base_url, title, default_language()
+            )
+            display_title = wikibase_entity_title(entity_title, title)
         else:
             article_html = fetch_article_content(base_url, title, variant)
             if book_sources_isbn:
@@ -1742,7 +1863,8 @@ def wiki_article(
             target_title = None
 
             if len(path_parts) >= 3:
-                target_title = "/".join(path_parts[2:])
+                # Decoded: url_for() encodes it again
+                target_title = unquote("/".join(path_parts[2:]))
 
             found = False
 
@@ -1780,6 +1902,9 @@ def wiki_article(
 
     for style in soup.find_all("style"):
         style.decompose()
+
+    if is_entity:
+        clean_wikibase_entity(soup)
 
     # MediaWiki's collapsibles need JS; make them native <details> instead
     make_collapsibles_native(soup)
@@ -1865,7 +1990,7 @@ def wiki_article(
     processed_html = book_sources_header + str(body)
 
     # Get license information for the article
-    license = fetch_license_info(base_url, title)
+    license = WIKIDATA_LICENSE if is_entity else fetch_license_info(base_url, title)
 
     # Render the article
     return render_template(

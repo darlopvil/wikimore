@@ -1471,144 +1471,223 @@ Currently blocked by implementation of comments retrieval in the backend
     font-size: 0;
 }
 
-/* Wikidata content styling */
-.wikibase-entityview-main {
-    display: flex;
-    flex-direction: column;
+/* Wikidata entities, after Wikidata's own stylesheet: one box per property,
+   with its name on the left and its values on the right */
+.wikibase-entityview {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0 2em;
 }
 
 .wikibase-entitytermsview-heading {
-    margin-bottom: 20px;
+    margin-bottom: 1.5em;
 }
 
 .wikibase-entitytermsview-heading-description {
     font-size: 1.1em;
-    color: #333;
 }
 
-.wikibase-entitytermsview-heading-aliases {
-    font-size: 0.9em;
-    color: #555;
+.wikibase-entitytermsview-aliases {
+    list-style: none;
+    margin: 0.4em 0 0;
+    padding: 0;
+    color: #54595d;
 }
 
 .wikibase-entitytermsview-aliases-alias {
-    display: inline-block;
-    margin-right: 10px;
+    display: inline;
 }
 
-.wikibase-toolbar-container {
-    margin-top: 10px;
+.wikibase-entitytermsview-aliases-alias + .wikibase-entitytermsview-aliases-alias::before {
+    content: " | ";
 }
 
-.wikibase-toolbar-button-edit {
-    color: #1e90ff;
-    text-decoration: none;
-}
-
-.wikibase-statementgrouplistview {
-    margin-top: 20px;
+.wikibase-propertyview-datatype {
+    padding: 10px;
+    border: 1px solid #c8ccd1;
+    background-color: #f8f9fa;
+    font-weight: bold;
 }
 
 .wikibase-statementgroupview {
-    margin-bottom: 20px;
+    display: grid;
+    grid-template-columns: 13em minmax(0, 1fr);
+    margin-bottom: 1em;
+    border: 1px solid #c8ccd1;
+}
+
+.wikibase-statementgroupview-property {
+    padding: 10px;
+    background-color: #eaecf0;
+    overflow-wrap: break-word;
 }
 
 .wikibase-statementgroupview-property-label {
     font-weight: bold;
-    color: #333;
-}
-
-.wikibase-statementlistview {
-    margin-top: 10px;
 }
 
 .wikibase-statementview {
-    border-top: 1px solid #ddd;
-    padding: 10px 0;
+    position: relative;
+    padding: 10px 10px 10px 1.8em;
+    overflow-wrap: anywhere;
 }
 
-.wikibase-statementview-mainsnak {
-    display: flex;
-    align-items: center;
+.wikibase-statementview + .wikibase-statementview {
+    border-top: 1px solid #eaecf0;
 }
 
-.wikibase-snakview-property-container {
-    margin-right: 10px;
+/* The property is already in the left column */
+.wikibase-statementview-mainsnak .wikibase-snakview-property-container {
+    display: none;
 }
 
-.wikibase-snakview-value-container {
-    flex: 1;
+/* Wikidata draws the rank with an icon; only the unusual ones matter */
+.wikibase-statementview-rankselector {
+    position: absolute;
+    left: 0.6em;
 }
 
-.wikibase-snakview-value a {
-    color: #1e90ff;
-    text-decoration: none;
+.wikibase-rankselector-preferred::before {
+    content: "\25B2";
+    font-size: 0.7em;
 }
 
-.wikibase-snakview-value a:hover {
-    text-decoration: underline;
+.wikibase-rankselector-deprecated::before {
+    content: "\25BC";
+    font-size: 0.7em;
 }
 
-.wikibase-statementview-references-container {
-    margin-top: 10px;
-    padding: 10px;
-    background-color: #f9f9f9;
-    border: 1px solid #ddd;
+.wb-deprecated .wikibase-statementview-mainsnak {
+    text-decoration: line-through;
 }
 
-.wikibase-statementview-references-heading {
-    font-weight: bold;
-    margin-bottom: 5px;
-}
-
-.wikibase-statementview-references {
+/* Qualifiers and references: property and value side by side */
+.wikibase-statementview-qualifiers,
+.wikibase-referenceview {
     font-size: 0.9em;
 }
 
-.wikibase-statementview-references a {
-    color: #1e90ff;
+.wikibase-statementview-qualifiers:not(:empty) {
+    margin-top: 0.4em;
+    padding-left: 1em;
 }
 
-.wikibase-sitelinkgrouplistview {
-    margin-top: 20px;
+.wikibase-snaklistview .wikibase-snakview {
+    display: grid;
+    grid-template-columns: 12em minmax(0, 1fr);
+    gap: 1em;
+    padding: 2px 0;
 }
 
-.wikibase-sitelinkgroupview-heading-container {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
+.wikibase-statementview-references-container {
+    margin-top: 0.5em;
+    font-size: 0.9em;
 }
 
-.wikibase-sitelinkgroupview-heading {
-    font-size: 1.2em;
-    font-weight: bold;
+.wikibase-statementview-references-container > summary {
+    cursor: pointer;
+    color: #54595d;
 }
 
-.wikibase-sitelinkview {
-    margin: 5px 0;
+.wikibase-referenceview {
+    margin-top: 0.4em;
+    padding: 0.4em 0.8em;
+    background-color: #eaecf0;
 }
 
-.wikibase-sitelinkview-siteid {
-    font-weight: bold;
-    margin-right: 10px;
+/* An image as a value is not a floating thumbnail */
+.wikibase-snakview-value .thumb {
+    display: block;
+    margin: 0 0 0.3em;
+    padding: 0;
+    border: 0;
+    background: none;
 }
 
-.wikibase-sitelinkview-link a {
-    color: #1e90ff;
-    text-decoration: none;
+.wikibase-snakview-value .thumb img {
+    margin: 0;
+    padding: 0;
 }
 
-.wikibase-sitelinkview-link a:hover {
-    text-decoration: underline;
+.wikibase-snakview-value .mw-kartographer-map {
+    display: block;
+    max-width: 100%;
+}
+
+.wikibase-snakview-variation-somevaluesnak,
+.wikibase-snakview-variation-novaluesnak {
+    font-style: italic;
+}
+
+.wb-language-fallback-indicator,
+.wb-calendar-name,
+.wb-monolingualtext-language-name {
+    color: #54595d;
+}
+
+.wikibase-sitelinkgroupview {
+    margin-bottom: 1em;
+    padding: 0.5em 10px;
+    border: 1px solid #c8ccd1;
+}
+
+.wikibase-sitelinkgroupview > summary {
+    cursor: pointer;
+}
+
+.wikibase-sitelinkgroupview .wb-sitelinks-heading {
+    display: inline;
+    font-size: 1.1em;
 }
 
 .wikibase-sitelinkgroupview-counter {
-    margin-left: 1em;
+    margin-left: 0.5em;
+    font-size: 0.8em;
+    font-weight: normal;
 }
 
-.wikibase-toolbar-container,
-.wikibase-entitytermsview-entitytermsforlanguagelistview {
-    display: none;
+.wikibase-sitelinklistview-listview {
+    list-style: none;
+    margin: 0.5em 0 0;
+    padding: 0;
+}
+
+.wikibase-sitelinkview {
+    display: grid;
+    grid-template-columns: 7em minmax(0, 1fr);
+    gap: 0.6em;
+    margin: 3px 0;
+    font-size: 0.9em;
+    overflow-wrap: anywhere;
+}
+
+.wikibase-sitelinkview-siteid {
+    color: #54595d;
+}
+
+/* Featured, good... articles; which one is in the tooltip */
+.wb-badge::before {
+    content: " \2605";
+    color: #b8860b;
+}
+
+/* Sitelinks go in a side column when there is room for both */
+@media (min-width: 1200px) {
+    .wikibase-entityview {
+        grid-template-columns: minmax(0, 1fr) 24em;
+    }
+}
+
+@media (max-width: 600px) {
+    .wikibase-statementgroupview,
+    .wikibase-snaklistview .wikibase-snakview {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0;
+    }
+
+    .wikibase-snaklistview .wikibase-snakview-property {
+        font-weight: bold;
+    }
 }
 
 @media (min-width: 992px) {

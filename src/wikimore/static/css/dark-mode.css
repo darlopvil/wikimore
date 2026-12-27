@@ -145,6 +145,36 @@ body.dark-mode {
     border: 1px solid var(--dark-border-color);
 }
 
+.dark-mode .wikibase-statementgroupview,
+.dark-mode .wikibase-statementview,
+.dark-mode .wikibase-sitelinkgroupview,
+.dark-mode .wikibase-propertyview-datatype {
+    border-color: var(--dark-border-color);
+}
+
+.dark-mode .wikibase-statementgroupview-property,
+.dark-mode .wikibase-propertyview-datatype,
+.dark-mode .wikibase-referenceview {
+    background-color: var(--dark-infobox-bg);
+}
+
+.dark-mode .wikibase-snakview-value .thumb {
+    background: none;
+}
+
+.dark-mode .wikibase-entitytermsview-aliases,
+.dark-mode .wikibase-statementview-references-container > summary,
+.dark-mode .wikibase-sitelinkview-siteid,
+.dark-mode .wb-language-fallback-indicator,
+.dark-mode .wb-calendar-name,
+.dark-mode .wb-monolingualtext-language-name {
+    color: #a2a9b1;
+}
+
+.dark-mode .wb-badge::before {
+    color: #ffd54f;
+}
+
 .dark-mode #wm-categories {
     background-color: var(--dark-infobox-bg);
     border-color: var(--dark-border-color);
