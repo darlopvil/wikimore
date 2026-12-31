@@ -8,6 +8,7 @@ from flask import (
     stream_with_context,
 )
 
+import http.client
 import urllib.request
 from urllib.parse import urlencode, urlparse, quote, unquote
 from html import escape
@@ -119,6 +120,52 @@ def get_admin_email() -> str:
     return os.environ.get("WIKIMORE_ADMIN_EMAIL")
 
 
+# Connecting to Wikimedia takes milliseconds. When it doesn't, waiting is
+# useless (Linux keeps trying the same connection for over two minutes), but a
+# new connection often gets through. All the attempts for the two requests a
+# page needs, its metadata and its text, add up to 30 seconds
+CONNECT_TIMEOUT = 5
+CONNECT_ATTEMPTS = 3
+# For the answer, once connected
+READ_TIMEOUT = 10
+
+
+class RetryingHTTPSConnection(http.client.HTTPSConnection):
+    """An HTTPS connection that gives up on connecting early, and tries again."""
+
+    def connect(self):
+        read_timeout = self.timeout
+        try:
+            self.timeout = CONNECT_TIMEOUT
+            for attempt in range(1, CONNECT_ATTEMPTS + 1):
+                try:
+                    super().connect()
+                    break
+                except OSError as e:
+                    # Not self.close(): it would also drop the request that
+                    # is waiting for this connection
+                    if self.sock:
+                        self.sock.close()
+                        self.sock = None
+                    logger.warning(
+                        f"Could not connect to {self.host} "
+                        f"(attempt {attempt}/{CONNECT_ATTEMPTS}): {e}"
+                    )
+                    if attempt == CONNECT_ATTEMPTS:
+                        raise
+        finally:
+            self.timeout = read_timeout
+        self.sock.settimeout(read_timeout)
+
+
+class RetryingHTTPSHandler(urllib.request.HTTPSHandler):
+    def do_open(self, http_class, req, **kwargs):
+        return super().do_open(RetryingHTTPSConnection, req, **kwargs)
+
+
+url_opener = urllib.request.build_opener(RetryingHTTPSHandler)
+
+
 def urlopen(url, headers={}, **kwargs):
     """A wrapper around `urllib.request.urlopen` that adds a User-Agent header.
 
@@ -127,7 +174,8 @@ def urlopen(url, headers={}, **kwargs):
     Args:
         url (str): The URL to open.
         headers (dict): Additional headers to include in the request.
-        **kwargs: Additional keyword arguments to pass to `urllib.request.urlopen`.
+        **kwargs: Additional keyword arguments for the opener. Without a timeout,
+            READ_TIMEOUT is used: urllib's default is to wait forever.
 
     Returns:
         HTTPResponse: The response from the URL.
@@ -141,7 +189,8 @@ def urlopen(url, headers={}, **kwargs):
         url,
         headers={"User-Agent": user_agent, **headers},
     )
-    return urllib.request.urlopen(req, **kwargs)
+    kwargs.setdefault("timeout", READ_TIMEOUT)
+    return url_opener.open(req, **kwargs)
 
 
 def urlopen_with_retry(url, headers=None, max_retries=3, base_delay=2, **kwargs):
@@ -705,6 +754,23 @@ def home(project=None, lang=None) -> Text:
     return render_template("home.html", project=project, lang=lang)
 
 
+@app.errorhandler(urllib.error.URLError)
+@app.errorhandler(http.client.HTTPException)
+@app.errorhandler(ConnectionError)
+@app.errorhandler(TimeoutError)
+def wikimedia_unreachable(error: Exception) -> Tuple[Text, int]:
+    """Says that Wikimedia is the one not answering, instead of a bare 500."""
+    logger.error(f"Wikimedia did not answer for {request.path}: {error}")
+    return (
+        render_template(
+            "article.html",
+            title="Wikimedia is not responding",
+            content="This page could not be fetched from Wikimedia. Please try again in a few minutes.",
+        ),
+        504,
+    )
+
+
 @app.route("/search", methods=["GET", "POST"])
 def search() -> Union[Text, Response]:
     """Renders the search page.
@@ -798,7 +864,10 @@ def fetch_article_content(base_url, title, variant=None):
         headers["Accept-Language"] = variant
 
     try:
-        with urlopen_with_retry(api_request_url, headers=headers, max_retries=3) as response:
+        # Long articles that Wikimedia has to render again take their time
+        with urlopen_with_retry(
+            api_request_url, headers=headers, max_retries=3, timeout=30
+        ) as response:
             article_html = response.read().decode()
             return article_html
     except urllib.error.HTTPError as e:
@@ -1054,6 +1123,9 @@ def fetch_search_results(base_url, query):
     try:
         with urlopen_with_retry(url, max_retries=3) as response:
             data = json.loads(response.read().decode())
+        # This API reports its errors with a 200
+        if "error" in data:
+            raise ValueError(data["error"].get("info", data["error"]))
         return data["query"]["search"]
     except Exception as e:
         logger.error(f"Error fetching search results: {e}")
